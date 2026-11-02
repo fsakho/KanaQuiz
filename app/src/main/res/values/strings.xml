@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">KanaQuiz</string>
+    <string name="mode_hiragana">Hiragana</string>
+    <string name="mode_katakana">Katakana</string>
+    <string name="mode_kanji">Kanji</string>
+    <string name="previous">Précédent</string>
+    <string name="next">Suivant</string>
+    <string name="speak">Écouter</string>
+    <string name="position">%1$d / %2$d</string>
+    <string name="grade">Grade %1$d</string>
+    <string name="readings_on">On : %1$s</string>
+    <string name="readings_kun">Kun : %1$s</string>
+    <string name="tts_unavailable">Vocalisation indisponible : vérifiez que la voix japonaise est installée dans les paramètres du téléphone.</string>
+    <string name="credits">Données : github.com/davidluzgouveia/kanji-data</string>
 </resources>
