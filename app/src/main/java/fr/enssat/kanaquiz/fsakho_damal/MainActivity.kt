@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -55,9 +56,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
         setContent {
             KanaQuizTheme {
                 KanaQuizScreen()
@@ -80,74 +83,218 @@ private class Characters(
 
 private fun loadCharacters(context: Context): Characters {
     val kana = loadJsonFromRaw(context, R.raw.kana_data)
+
     return Characters(
         hiragana = parseKana(kana, "hiragana"),
         katakana = parseKana(kana, "katakana"),
-        kanji = parseKanji(loadJsonFromRaw(context, R.raw.kanji_jouyou))
+        kanji = parseKanji(
+            loadJsonFromRaw(context, R.raw.kanji_jouyou)
+        )
     )
 }
 
-// force les glyphes japonais : sinon certains kanji s'affichent en variante chinoise
 private val japanese = LocaleList("ja")
 
 @Composable
 fun KanaQuizScreen() {
+
     val context = LocalContext.current
+
+    val database = remember {
+        QuizDatabase.getDatabase(context)
+    }
+
+    val quizResultDao = remember(database) {
+        database.quizResultDao()
+    }
+
     val characters by produceState<Characters?>(null) {
-        value = withContext(Dispatchers.Default) { loadCharacters(context) }
+        value = withContext(Dispatchers.Default) {
+            loadCharacters(context)
+        }
     }
 
     val tts = remember { TtsHelper(context) }
+
     DisposableEffect(Unit) {
-        onDispose { tts.close() }
+        onDispose {
+            tts.close()
+        }
     }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ttsError = stringResource(R.string.tts_unavailable)
 
-    var mode by rememberSaveable { mutableStateOf(Mode.HIRAGANA) }
-    // une position par mode, pour la retrouver en changeant d'onglet
-    var positions by rememberSaveable { mutableStateOf(IntArray(Mode.entries.size)) }
+    var mode by rememberSaveable {
+        mutableStateOf(Mode.HIRAGANA)
+    }
 
+    var showQuizConfig by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var quizQuestions by remember {
+        mutableStateOf<List<QuizQuestion>?>(null)
+    }
+    var quizConfig by remember {
+        mutableStateOf<QuizConfig?>(null)
+    }
+
+    var positions by rememberSaveable {
+        mutableStateOf(IntArray(Mode.entries.size))
+    }
+
+    // Affichage du quiz
+    val currentQuiz = quizQuestions
+    val currentConfig = quizConfig
+
+    if (currentQuiz != null && currentConfig != null) {
+        QuizScreen(
+            questions = currentQuiz,
+            config = currentConfig,
+
+            onSpeak = { text ->
+                if (!tts.speak(text)) {
+                    scope.launch {
+                        snackbar.showSnackbar(ttsError)
+                    }
+                }
+            },
+
+            onSaveResult = { score, total ->
+
+                scope.launch(Dispatchers.IO) {
+
+                    quizResultDao.insert(
+                        QuizResult(
+                            mode = currentConfig.mode.name,
+                            questionType = currentConfig.questionType.name,
+                            grade = currentConfig.grade,
+                            score = score,
+                            totalQuestions = total
+                        )
+                    )
+                }
+            },
+
+            onFinish = {
+                quizQuestions = null
+                quizConfig = null
+                showQuizConfig = false
+            }
+        )
+        return
+    }
+
+    // Affichage de la configuration du quiz
+    if (showQuizConfig) {
+        val data = characters
+
+        if (data == null) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        } else {
+            QuizConfigScreen(
+                onStart = { config ->
+
+                    val kanaList = when (config.mode) {
+                        Mode.HIRAGANA -> data.hiragana
+                        Mode.KATAKANA -> data.katakana
+                        Mode.KANJI -> emptyList()
+                    }
+
+                    quizQuestions = QuizGenerator.generate(
+                        config = config,
+                        kanaList = kanaList,
+                        kanjiList = data.kanji
+                    )
+                    quizConfig = config
+                },
+                onBack = {
+                    showQuizConfig = false
+                }
+            )
+        }
+        return
+    }
+    // Écran principal
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = {
+            SnackbarHost(snackbar)
+        }
     ) { innerPadding ->
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            PrimaryTabRow(selectedTabIndex = mode.ordinal) {
+
+            // Bouton pour accéder au quiz
+            Button(
+                onClick = {
+                    showQuizConfig = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp)
+            ) {
+                Text("Faire un quiz")
+            }
+
+            // Onglets Hiragana, Katakana et Kanji
+            PrimaryTabRow(
+                selectedTabIndex = mode.ordinal
+            ) {
                 Mode.entries.forEach { m ->
                     Tab(
                         selected = m == mode,
-                        onClick = { mode = m },
-                        text = { Text(stringResource(m.label())) }
+                        onClick = {
+                            mode = m
+                        },
+                        text = {
+                            Text(stringResource(m.label()))
+                        }
                     )
                 }
             }
 
             val data = characters
+
             if (data == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
                     CircularProgressIndicator()
                 }
+
             } else {
+
                 val size = data.size(mode)
                 val position = positions[mode.ordinal]
+
                 val moveBy = { delta: Int ->
                     positions = positions.copyOf().also {
-                        it[mode.ordinal] = (position + delta + size) % size
+                        it[mode.ordinal] =
+                            (position + delta + size) % size
                     }
                 }
+
                 val char = when (mode) {
                     Mode.HIRAGANA -> data.hiragana[position].char
                     Mode.KATAKANA -> data.katakana[position].char
                     Mode.KANJI -> data.kanji[position].char
                 }
 
+                // Affichage du caractère
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -157,20 +304,32 @@ fun KanaQuizScreen() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+
                     when (mode) {
-                        Mode.HIRAGANA -> KanaCard(data.hiragana[position])
-                        Mode.KATAKANA -> KanaCard(data.katakana[position])
-                        Mode.KANJI -> KanjiCard(data.kanji[position])
+                        Mode.HIRAGANA ->
+                            KanaCard(data.hiragana[position])
+
+                        Mode.KATAKANA ->
+                            KanaCard(data.katakana[position])
+
+                        Mode.KANJI ->
+                            KanjiCard(data.kanji[position])
                     }
                 }
 
+                // Position du caractère
                 Text(
-                    text = stringResource(R.string.position, position + 1, size),
+                    text = stringResource(
+                        R.string.position,
+                        position + 1,
+                        size
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // Boutons de navigation et prononciation
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -178,30 +337,55 @@ fun KanaQuizScreen() {
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { moveBy(-1) }) {
+
+                    // Caractère précédent
+                    IconButton(
+                        onClick = {
+                            moveBy(-1)
+                        }
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.previous)
+                            contentDescription = stringResource(
+                                R.string.previous
+                            )
                         )
                     }
-                    FilledIconButton(onClick = {
-                        if (!tts.speak(char)) {
-                            scope.launch { snackbar.showSnackbar(ttsError) }
+
+                    // Prononciation
+                    FilledIconButton(
+                        onClick = {
+                            if (!tts.speak(char)) {
+                                scope.launch {
+                                    snackbar.showSnackbar(ttsError)
+                                }
+                            }
                         }
-                    }) {
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = stringResource(R.string.speak)
+                            contentDescription = stringResource(
+                                R.string.speak
+                            )
                         )
                     }
-                    IconButton(onClick = { moveBy(1) }) {
+
+                    // Caractère suivant
+                    IconButton(
+                        onClick = {
+                            moveBy(1)
+                        }
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = stringResource(R.string.next)
+                            contentDescription = stringResource(
+                                R.string.next
+                            )
                         )
                     }
                 }
 
+                // Crédits
                 Text(
                     text = stringResource(R.string.credits),
                     style = MaterialTheme.typography.bodySmall,
@@ -225,47 +409,73 @@ private fun Mode.label(): Int = when (this) {
 private fun BigCharacter(char: String) {
     Text(
         text = char,
-        style = TextStyle(fontSize = 120.sp, lineHeight = 140.sp, localeList = japanese),
+        style = TextStyle(
+            fontSize = 120.sp,
+            lineHeight = 140.sp,
+            localeList = japanese
+        ),
         textAlign = TextAlign.Center
     )
 }
 
 @Composable
 private fun KanaCard(kana: Kana) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         BigCharacter(kana.char)
-        Text(text = kana.romaji, style = MaterialTheme.typography.headlineMedium)
+
+        Text(
+            text = kana.romaji,
+            style = MaterialTheme.typography.headlineMedium
+        )
     }
 }
 
 @Composable
 private fun KanjiCard(kanji: Kanji) {
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+
         BigCharacter(kanji.char)
+
         Text(
             text = kanji.meanings.joinToString(", "),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center
         )
-        val readingStyle = MaterialTheme.typography.bodyLarge.copy(localeList = japanese)
+
+        val readingStyle =
+            MaterialTheme.typography.bodyLarge.copy(
+                localeList = japanese
+            )
+
         if (kanji.readingsOn.isNotEmpty()) {
             Text(
-                text = stringResource(R.string.readings_on, kanji.readingsOn.joinToString("、")),
+                text = stringResource(
+                    R.string.readings_on,
+                    kanji.readingsOn.joinToString("、")
+                ),
                 style = readingStyle,
                 textAlign = TextAlign.Center
             )
         }
+
         if (kanji.readingsKun.isNotEmpty()) {
             Text(
-                text = stringResource(R.string.readings_kun, kanji.readingsKun.joinToString("、")),
+                text = stringResource(
+                    R.string.readings_kun,
+                    kanji.readingsKun.joinToString("、")
+                ),
                 style = readingStyle,
                 textAlign = TextAlign.Center
             )
         }
+
         kanji.grade?.let {
             Text(
                 text = stringResource(R.string.grade, it),
@@ -279,7 +489,9 @@ private fun KanjiCard(kanji: Kanji) {
 @Composable
 fun KanaCardPreview() {
     KanaQuizTheme {
-        KanaCard(Kana("あ", "a"))
+        KanaCard(
+            Kana("あ", "a")
+        )
     }
 }
 
@@ -287,6 +499,14 @@ fun KanaCardPreview() {
 @Composable
 fun KanjiCardPreview() {
     KanaQuizTheme {
-        KanjiCard(Kanji("一", listOf("One"), listOf("いち", "いつ"), listOf("ひと", "ひとつ"), 1))
+        KanjiCard(
+            Kanji(
+                "一",
+                listOf("One"),
+                listOf("いち", "いつ"),
+                listOf("ひと", "ひとつ"),
+                1
+            )
+        )
     }
 }

@@ -43,7 +43,6 @@ fun parseKana(raw: String, key: String): List<Kana> {
     return out
 }
 
-// enlève les marqueurs du fichier : ひと.つ -> ひとつ, ひと- -> ひと
 private fun cleanReadings(readings: List<String>): List<String> {
     return readings.map { it.replace(".", "").replace("-", "") }.distinct()
 }
