@@ -139,6 +139,7 @@ fun KanaQuizScreen() {
     }
 
     var session by rememberSaveable { mutableStateOf<QuizSession?>(null) }
+    var showBattle by rememberSaveable { mutableStateOf(false) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
     var quizError by remember { mutableStateOf<String?>(null) }
     val historyFlow = remember(quizResultDao) { quizResultDao.observeHistory() }
@@ -147,6 +148,19 @@ fun KanaQuizScreen() {
 
     var positions by rememberSaveable {
         mutableStateOf(IntArray(Mode.entries.size))
+    }
+
+    if (showBattle) {
+        val data = characters
+        if (data == null) {
+            BackHandler { showBattle = false }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else {
+            BattleScreen(data.kanji, statistics?.grade ?: 1, onBack = { showBattle = false })
+        }
+        return
     }
 
     if (showProgress) {
@@ -254,17 +268,22 @@ fun KanaQuizScreen() {
                 Text(statistics?.let { "Grade actuel · ${it.grade}" } ?: "Progression")
             }
 
-            // Bouton pour accéder au quiz
-            Button(
-                onClick = {
-                    quizError = null
-                    showQuizConfig = true
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Faire un quiz")
+                Button(
+                    onClick = {
+                        quizError = null
+                        showQuizConfig = true
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Faire un quiz")
+                }
+                Button(onClick = { showBattle = true }, modifier = Modifier.weight(1f)) {
+                    Text("Battle")
+                }
             }
 
             // Onglets Hiragana, Katakana et Kanji
