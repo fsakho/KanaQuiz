@@ -8,11 +8,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 @Composable
 fun QuizConfigScreen(
     onStart: (QuizConfig) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    maxKanjiGrade: Int,
+    error: String? = null
 ) {
     var mode by rememberSaveable { mutableStateOf(Mode.HIRAGANA) }
     var questionType by rememberSaveable {
@@ -90,14 +93,15 @@ fun QuizConfigScreen(
         if (mode == Mode.KANJI) {
             HorizontalDivider()
 
-            Text("Grade : $grade")
-
-            Slider(
-                value = grade.toFloat(),
-                onValueChange = { grade = it.toInt() },
-                valueRange = 1f..9f,
-                steps = 7
-            )
+            Text("Grade minimal des kanji · $grade")
+            if (maxKanjiGrade > 1) {
+                Slider(
+                    value = grade.toFloat(),
+                    onValueChange = { grade = it.roundToInt() },
+                    valueRange = 1f..maxKanjiGrade.toFloat(),
+                    steps = maxKanjiGrade - 2
+                )
+            }
         }
 
         HorizontalDivider()
@@ -130,7 +134,7 @@ fun QuizConfigScreen(
                     QuizConfig(
                         mode = mode,
                         questionType = questionType,
-                        grade = grade,
+                        grade = if (mode == Mode.KANJI) grade else 1,
                         withHelp = withHelp,
                         withTts = withTts
                     )
@@ -141,6 +145,8 @@ fun QuizConfigScreen(
             Text("Commencer le quiz")
         }
 
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth()
@@ -150,7 +156,7 @@ fun QuizConfigScreen(
     }
 }
 
-private fun QuestionType.label(): String = when (this) {
+internal fun QuestionType.label(): String = when (this) {
     QuestionType.CHAR_TO_ROMAJI -> "Trouver le romaji"
     QuestionType.ROMAJI_TO_CHAR -> "Trouver le caractère"
     QuestionType.CHAR_TO_MEANING -> "Trouver la signification"

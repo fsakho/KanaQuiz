@@ -12,18 +12,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun QuizScreen(
     questions: List<QuizQuestion>,
     config: QuizConfig,
     onSpeak: (String) -> Unit,
-    onSaveResult: (Int, Int) -> Unit,
+    onSaveResult: suspend (Int, Int) -> Unit,
     onFinish: () -> Unit
 ) {
-    var resultSaved by rememberSaveable {
-        mutableStateOf(false)
-    }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
     var currentIndex by rememberSaveable {
         mutableIntStateOf(0)
     }
@@ -32,16 +34,16 @@ fun QuizScreen(
         mutableIntStateOf(0)
     }
 
-    var selectedAnswer by remember {
+    var selectedAnswer by rememberSaveable {
         mutableStateOf<String?>(null)
     }
 
-    var showHint by remember {
+    var showHint by rememberSaveable {
         mutableStateOf(false)
     }
 
-    var results by remember {
-        mutableStateOf<List<Boolean>>(emptyList())
+    var results by rememberSaveable {
+        mutableStateOf(BooleanArray(0))
     }
 
     Column(
@@ -89,7 +91,8 @@ fun QuizScreen(
                 config.withTts &&
                 question.speechText != null &&
                 (!reverseQuestion || answered)
-            ) {                OutlinedButton(
+            ) {
+                OutlinedButton(
                     onClick = {
                         onSpeak(question.speechText)
                     }
@@ -191,24 +194,45 @@ fun QuizScreen(
                     )
                 }
 
-                Button(
-                    onClick = {
-                        if (currentIndex == questions.lastIndex && !resultSaved) {
-                            onSaveResult(score, questions.size)
-                            resultSaved = true
-                        }
+                if (saveFailed) {
+                    Text(
+                        "Enregistrement impossible. Réessayez.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
-                        currentIndex++
-                        selectedAnswer = null
-                        showHint = false
+                Button(
+                    enabled = !saving,
+                    onClick = {
+                        if (saving) return@Button
+                        if (currentIndex == questions.lastIndex) {
+                            saving = true
+                            saveFailed = false
+                            scope.launch {
+                                try {
+                                    onSaveResult(score, questions.size)
+                                    currentIndex++
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    saveFailed = true
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        } else {
+                            currentIndex++
+                            selectedAnswer = null
+                            showHint = false
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (currentIndex == questions.lastIndex) {
-                            "Voir les résultats"
-                        } else {
-                            "Question suivante"
+                        when {
+                            saving -> "Enregistrement…"
+                            currentIndex == questions.lastIndex -> "Voir les résultats"
+                            else -> "Question suivante"
                         }
                     )
                 }

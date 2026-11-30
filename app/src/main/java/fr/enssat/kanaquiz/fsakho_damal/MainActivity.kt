@@ -3,6 +3,7 @@ package fr.enssat.kanaquiz.fsakho_damal
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +31,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import fr.enssat.kanaquiz.fsakho_damal.ui.theme.KanaQuizTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
 
@@ -134,61 +138,62 @@ fun KanaQuizScreen() {
         mutableStateOf(false)
     }
 
-    var quizQuestions by remember {
-        mutableStateOf<List<QuizQuestion>?>(null)
-    }
-    var quizConfig by remember {
-        mutableStateOf<QuizConfig?>(null)
-    }
+    var session by rememberSaveable { mutableStateOf<QuizSession?>(null) }
+    var showProgress by rememberSaveable { mutableStateOf(false) }
+    var quizError by remember { mutableStateOf<String?>(null) }
+    val historyFlow = remember(quizResultDao) { quizResultDao.observeHistory() }
+    val history by historyFlow.collectAsState(initial = null)
+    val statistics = remember(history) { history?.let(QuizStatistics::from) }
 
     var positions by rememberSaveable {
         mutableStateOf(IntArray(Mode.entries.size))
     }
 
-    // Affichage du quiz
-    val currentQuiz = quizQuestions
-    val currentConfig = quizConfig
+    if (showProgress) {
+        BackHandler { showProgress = false }
+        ProgressScreen(statistics, onBack = { showProgress = false })
+        return
+    }
 
-    if (currentQuiz != null && currentConfig != null) {
-        QuizScreen(
-            questions = currentQuiz,
-            config = currentConfig,
-
-            onSpeak = { text ->
-                if (!tts.speak(text)) {
-                    scope.launch {
-                        snackbar.showSnackbar(ttsError)
-                    }
-                }
-            },
-
-            onSaveResult = { score, total ->
-
-                scope.launch(Dispatchers.IO) {
-
-                    quizResultDao.insert(
-                        QuizResult(
-                            mode = currentConfig.mode.name,
-                            questionType = currentConfig.questionType.name,
-                            grade = currentConfig.grade,
-                            score = score,
-                            totalQuestions = total
+    val activeSession = session
+    if (activeSession != null) {
+        Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+            Box(Modifier.padding(padding)) {
+                QuizScreen(
+                    questions = activeSession.questions,
+                    config = activeSession.config,
+                    onSpeak = { text ->
+                        if (!tts.speak(text)) {
+                            scope.launch { snackbar.showSnackbar(ttsError) }
+                        }
+                    },
+                    onSaveResult = { score, total ->
+                        val config = activeSession.config
+                        quizResultDao.insert(
+                            QuizResult(
+                                mode = config.mode.name,
+                                questionType = config.questionType.name,
+                                grade = config.grade,
+                                score = score,
+                                totalQuestions = total,
+                                completedAt = System.currentTimeMillis(),
+                                sessionId = activeSession.id
+                            )
                         )
-                    )
-                }
-            },
-
-            onFinish = {
-                quizQuestions = null
-                quizConfig = null
-                showQuizConfig = false
+                    },
+                    onFinish = {
+                        session = null
+                        showQuizConfig = false
+                    }
+                )
             }
-        )
+        }
         return
     }
 
     // Affichage de la configuration du quiz
     if (showQuizConfig) {
+        BackHandler { showQuizConfig = false }
         val data = characters
 
         if (data == null) {
@@ -199,26 +204,32 @@ fun KanaQuizScreen() {
                 CircularProgressIndicator()
             }
         } else {
-            QuizConfigScreen(
-                onStart = { config ->
-
-                    val kanaList = when (config.mode) {
-                        Mode.HIRAGANA -> data.hiragana
-                        Mode.KATAKANA -> data.katakana
-                        Mode.KANJI -> emptyList()
-                    }
-
-                    quizQuestions = QuizGenerator.generate(
-                        config = config,
-                        kanaList = kanaList,
-                        kanjiList = data.kanji
+            Scaffold { padding ->
+                Box(Modifier.padding(padding)) {
+                    QuizConfigScreen(
+                        maxKanjiGrade = remember(data) { data.kanji.mapNotNull { it.grade }.maxOrNull() ?: 1 },
+                        onStart = { config ->
+                            val kanaList = when (config.mode) {
+                                Mode.HIRAGANA -> data.hiragana
+                                Mode.KATAKANA -> data.katakana
+                                Mode.KANJI -> emptyList()
+                            }
+                            try {
+                                session = QuizSession(
+                                    id = UUID.randomUUID().toString(),
+                                    config = config,
+                                    questions = QuizGenerator.generate(config, kanaList, data.kanji)
+                                )
+                                quizError = null
+                            } catch (error: IllegalArgumentException) {
+                                quizError = error.message
+                            }
+                        },
+                        onBack = { showQuizConfig = false },
+                        error = quizError
                     )
-                    quizConfig = config
-                },
-                onBack = {
-                    showQuizConfig = false
                 }
-            )
+            }
         }
         return
     }
@@ -236,9 +247,17 @@ fun KanaQuizScreen() {
                 .padding(innerPadding)
         ) {
 
+            TextButton(
+                onClick = { showProgress = true },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text(statistics?.let { "Grade actuel · ${it.grade}" } ?: "Progression")
+            }
+
             // Bouton pour accéder au quiz
             Button(
                 onClick = {
+                    quizError = null
                     showQuizConfig = true
                 },
                 modifier = Modifier
