@@ -38,20 +38,12 @@ private data class ConnectedBattle(val socket: BattleSocket, val battle: RemoteB
 
 @Composable
 internal fun RemoteBattleScreen(
-    service: BattleRoomService?,
+    service: BattleRoomService,
     playerGrade: Int,
     maximumGrade: Int,
     questionFactory: (Int) -> List<Pair<BattleQuestionKind, QuizQuestion>>,
     onBack: () -> Unit
 ) {
-    if (service == null) {
-        RemoteBattleLayout(onBack) {
-            Text("Accès au serveur indisponible.")
-            Text("Le format de connexion, d’authentification et de gestion des rooms reste à confirmer.")
-        }
-        return
-    }
-
     val scope = rememberCoroutineScope()
     var clientId by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }

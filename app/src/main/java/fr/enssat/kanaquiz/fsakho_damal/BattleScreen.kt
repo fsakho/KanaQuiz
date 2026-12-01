@@ -42,8 +42,7 @@ internal fun BattleScreen(kanji: List<Kanji>, playerGrade: Int, onBack: () -> Un
     when {
         game != null -> LocalBattleScreen(game, onExit = ::back)
         remote -> RemoteBattleScreen(
-            // The teacher's specification does not provide the server API.
-            service = null,
+            service = SocketIoBattleRoomService,
             playerGrade = playerGrade,
             maximumGrade = maximumGrade,
             questionFactory = { grade -> battleQuestions(kanji, grade) },
