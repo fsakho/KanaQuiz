@@ -1,5 +1,13 @@
 package fr.enssat.kanaquiz.fsakho_damal
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -261,29 +268,34 @@ fun KanaQuizScreen() {
                 .padding(innerPadding)
         ) {
 
-            TextButton(
-                onClick = { showProgress = true },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Text(statistics?.let { "Grade actuel · ${it.grade}" } ?: "Progression")
-            }
-
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = {
-                        quizError = null
-                        showQuizConfig = true
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Faire un quiz")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("かなクイズ", color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge)
+                    Text("KanaQuiz", style = MaterialTheme.typography.headlineLarge)
+                    Text("Un caractère à la fois.", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Button(onClick = { showBattle = true }, modifier = Modifier.weight(1f)) {
-                    Text("Battle")
+                Surface(shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer) {
+                    TextButton(onClick = { showProgress = true }) {
+                        Text(statistics?.let { "Grade ${it.grade}" } ?: "Progression",
+                            color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(onClick = { quizError = null; showQuizConfig = true },
+                    modifier = Modifier.weight(1f).height(48.dp)) { Text("Faire un quiz") }
+                OutlinedButton(onClick = { showBattle = true },
+                    modifier = Modifier.weight(1f).height(48.dp)) { Text("Battle") }
             }
 
             // Onglets Hiragana, Katakana et Kanji
@@ -333,25 +345,24 @@ fun KanaQuizScreen() {
                 }
 
                 // Affichage du caractère
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                OutlinedCard(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    shape = RoundedCornerShape(24.dp)
                 ) {
-
-                    when (mode) {
-                        Mode.HIRAGANA ->
-                            KanaCard(data.hiragana[position])
-
-                        Mode.KATAKANA ->
-                            KanaCard(data.katakana[position])
-
-                        Mode.KANJI ->
-                            KanjiCard(data.kanji[position])
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(stringResource(mode.label()).uppercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary)
+                        when (mode) {
+                            Mode.HIRAGANA -> KanaCard(data.hiragana[position])
+                            Mode.KATAKANA -> KanaCard(data.katakana[position])
+                            Mode.KANJI -> KanjiCard(data.kanji[position])
+                        }
                     }
                 }
 
@@ -367,6 +378,11 @@ fun KanaQuizScreen() {
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                LinearProgressIndicator(
+                    progress = { (position + 1).toFloat() / size.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+
                 // Boutons de navigation et prononciation
                 Row(
                     modifier = Modifier
@@ -377,7 +393,7 @@ fun KanaQuizScreen() {
                 ) {
 
                     // Caractère précédent
-                    IconButton(
+                    OutlinedIconButton(
                         onClick = {
                             moveBy(-1)
                         }
@@ -392,6 +408,7 @@ fun KanaQuizScreen() {
 
                     // Prononciation
                     FilledIconButton(
+                        modifier = Modifier.size(60.dp),
                         onClick = {
                             if (!tts.speak(char)) {
                                 scope.launch {
@@ -409,7 +426,7 @@ fun KanaQuizScreen() {
                     }
 
                     // Caractère suivant
-                    IconButton(
+                    OutlinedIconButton(
                         onClick = {
                             moveBy(1)
                         }
@@ -465,7 +482,8 @@ private fun KanaCard(kana: Kana) {
 
         Text(
             text = kana.romaji,
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }
@@ -547,4 +565,5 @@ fun KanjiCardPreview() {
             )
         )
     }
+
 }

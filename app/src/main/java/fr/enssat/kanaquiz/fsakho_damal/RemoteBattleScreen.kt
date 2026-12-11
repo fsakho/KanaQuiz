@@ -1,33 +1,21 @@
 package fr.enssat.kanaquiz.fsakho_damal
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -91,54 +79,83 @@ internal fun RemoteBattleScreen(
     val lobby = rooms
     RemoteBattleLayout(onBack) {
         if (lobby == null) {
-            OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") },
-                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(secret, { secret = it }, label = { Text("Secret client") },
-                singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            Button(
-                enabled = !busy && clientId.isNotBlank() && secret.isNotBlank(),
-                onClick = {
-                    request {
-                        try {
-                            val authenticated = service.authenticate(clientId, secret)
-                            rooms = authenticated
-                            available = availableBattleRooms(authenticated.list())
-                        } finally {
-                            secret = ""
+            RemotePanel {
+                Text("接続", fontSize = 42.sp, color = MaterialTheme.colorScheme.primary)
+                Text("Connexion", style = MaterialTheme.typography.headlineSmall)
+                Text("Connectez-vous pour affronter un autre joueur.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(clientId, { clientId = it }, label = { Text("Client ID") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp))
+                OutlinedTextField(secret, { secret = it }, label = { Text("Secret client") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Button(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = !busy && clientId.isNotBlank() && secret.isNotBlank(),
+                    onClick = {
+                        request {
+                            try {
+                                val authenticated = service.authenticate(clientId, secret)
+                                rooms = authenticated
+                                available = availableBattleRooms(authenticated.list())
+                            } finally {
+                                secret = ""
+                            }
                         }
                     }
-                }
-            ) { Text("Se connecter") }
-        } else {
-            Button(
-                enabled = !busy,
-                onClick = {
-                    request {
-                        connected = ConnectedBattle(
-                            lobby.create(), RemoteBattle(BattlePlayer.HOST, playerGrade, maximumGrade, questionFactory)
-                        )
-                    }
-                }
-            ) { Text("Créer une room") }
-            TextButton(enabled = !busy, onClick = { request { available = availableBattleRooms(lobby.list()) } }) {
-                Text("Actualiser les rooms")
+                ) { Text("Se connecter →") }
             }
-            if (available.isEmpty() && !busy) Text("Aucune room disponible.")
-            available.forEach { room ->
+        } else {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text("●  Connecté au serveur", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            RemotePanel {
+                Text("Créer un duel", style = MaterialTheme.typography.titleLarge)
+                Text("Ouvrez une salle pour accueillir un adversaire.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     enabled = !busy,
                     onClick = {
                         request {
-                            connected = ConnectedBattle(lobby.join(room.id), RemoteBattle(BattlePlayer.CLIENT, playerGrade))
+                            connected = ConnectedBattle(
+                                lobby.create(), RemoteBattle(BattlePlayer.HOST, playerGrade, maximumGrade, questionFactory)
+                            )
                         }
                     }
-                ) { Text("Rejoindre ${room.id}") }
+                ) { Text("+ Créer une room") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Salles disponibles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busy, onClick = { request { available = availableBattleRooms(lobby.list()) } }) {
+                    Text("Actualiser ↻")
+                }
+            }
+            if (available.isEmpty() && !busy) RemotePanel {
+                Text("Aucune room disponible.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            available.forEach { room ->
+                RemotePanel {
+                    Text("Salle ${room.id}", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                        onClick = {
+                            request {
+                                connected = ConnectedBattle(lobby.join(room.id), RemoteBattle(BattlePlayer.CLIENT, playerGrade))
+                            }
+                        }
+                    ) { Text("Rejoindre →") }
+                }
             }
         }
-        if (busy) CircularProgressIndicator()
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (busy) Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Text("Connexion en cours…")
+        }
+        error?.let { RemoteError(it) }
     }
 }
 
@@ -206,16 +223,48 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
     RemoteBattleLayout(::quit, backLabel = "Quitter") {
         when (state.phase) {
             RemoteBattlePhase.FINISHED -> BattleResult(state.scores)
-            RemoteBattlePhase.STOPPED -> Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            RemoteBattlePhase.STOPPED -> RemoteError(state.error.orEmpty())
             RemoteBattlePhase.QUESTION, RemoteBattlePhase.CORRECTION -> {
                 val question = checkNotNull(state.question)
-                Text("Joueur 1 · ${state.scores.host}    Joueur 2 · ${state.scores.client}")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RemoteScore("Joueur 1", state.scores.host, battle.role == BattlePlayer.HOST, Color(0xFFB63D40), Modifier.weight(1f))
+                    RemoteScore("Joueur 2", state.scores.client, battle.role == BattlePlayer.CLIENT, Color(0xFF536D56), Modifier.weight(1f))
+                }
                 BattleRound(question.enonce, question.answers, state.number, state.amount, state.selected, state.correct) {
                     dispatch(battle.submit(it))
                 }
             }
-            else -> Text("En attente de l’autre joueur…")
+            else -> RemotePanel {
+                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    CircularProgressIndicator()
+                    Text("En attente de l’autre joueur…", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RemoteScore(title: String, score: Int, isMe: Boolean, accent: Color, modifier: Modifier) {
+    Surface(modifier = modifier, color = accent, contentColor = Color.White, shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(if (isMe) "$title · Vous" else title, style = MaterialTheme.typography.labelMedium)
+            Text("$score pts", style = MaterialTheme.typography.headlineMedium)
+        }
+    }
+}
+
+@Composable
+private fun RemotePanel(content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun RemoteError(message: String) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+        Text(message, modifier = Modifier.padding(16.dp))
     }
 }
 
@@ -228,10 +277,14 @@ private fun RemoteBattleLayout(
     Scaffold { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TextButton(onClick = onBack) { Text(backLabel) }
-            Text("Battle distante", style = MaterialTheme.typography.headlineMedium)
+            TextButton(onClick = onBack) { Text("← $backLabel") }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("遠隔 · EN LIGNE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, letterSpacing = 2.sp)
+                Text("Battle distante", style = MaterialTheme.typography.headlineLarge)
+                Text("Un duel, deux joueurs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             content()
         }
     }
