@@ -105,7 +105,7 @@ internal fun RemoteBattleScreen(
                             }
                         }
                     }
-                ) { Text("Se connecter →") }
+                ) { Text("Se connecter") }
             }
         } else {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -146,7 +146,7 @@ internal fun RemoteBattleScreen(
                                 connected = ConnectedBattle(lobby.join(room.id), RemoteBattle(BattlePlayer.CLIENT, playerGrade))
                             }
                         }
-                    ) { Text("Rejoindre →") }
+                    ) { Text("Rejoindre") }
                 }
             }
         }

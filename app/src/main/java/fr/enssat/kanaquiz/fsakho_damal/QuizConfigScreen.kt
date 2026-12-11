@@ -72,11 +72,6 @@ fun QuizConfigScreen(
                 style = MaterialTheme.typography.headlineLarge
             )
 
-            Text(
-                text = "Personnalisez votre entraînement.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
 
         Spacer(Modifier.height(4.dp))
@@ -288,7 +283,7 @@ fun QuizConfigScreen(
                 .height(54.dp),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Text("Commencer le quiz →")
+            Text("Commencer le quiz ")
         }
 
         Spacer(Modifier.height(8.dp))

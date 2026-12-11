@@ -166,7 +166,7 @@ internal fun BattleScreen(
                         }
                     }
                 ) {
-                    Text("Commencer →")
+                    Text("Commencer")
                 }
             },
             dismissButton = {
@@ -234,11 +234,6 @@ internal fun BattleScreen(
                         style = MaterialTheme.typography.headlineLarge
                     )
 
-                    Text(
-                        text = "Défiez vos connaissances.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
                 // Bannière principale
@@ -300,7 +295,7 @@ internal fun BattleScreen(
                     symbol = "対",
                     title = "Battle locale",
                     description = "Sur le même téléphone",
-                    action = "Jouer ensemble →",
+                    action = "Jouer ensemble",
                     accent = MaterialTheme.colorScheme.primary,
                     accentBackground =
                         MaterialTheme.colorScheme.primaryContainer,
@@ -314,7 +309,7 @@ internal fun BattleScreen(
                     symbol = "遠",
                     title = "Battle distante",
                     description = "Affrontez un joueur en ligne",
-                    action = "Jouer à distance →",
+                    action = "Jouer à distance",
                     accent = MaterialTheme.colorScheme.onSecondaryContainer,
                     accentBackground =
                         MaterialTheme.colorScheme.secondaryContainer,

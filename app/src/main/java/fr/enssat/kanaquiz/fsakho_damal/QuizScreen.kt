@@ -1,5 +1,6 @@
 package fr.enssat.kanaquiz.fsakho_damal
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,29 @@ fun QuizScreen(
     var selectedAnswer by rememberSaveable { mutableStateOf<String?>(null) }
     var showHint by rememberSaveable { mutableStateOf(false) }
     var results by rememberSaveable { mutableStateOf(BooleanArray(0)) }
+    var showQuitDialog by rememberSaveable { mutableStateOf(false) }
+    BackHandler {
+        if (!saving) {
+            if (currentIndex < questions.size) showQuitDialog = true
+            else onFinish()
+        }
+    }
+    if (showQuitDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuitDialog = false },
+            title = { Text("Quitter le quiz ?") },
+            text = { Text("Votre quiz en cours ne sera pas enregistré.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showQuitDialog = false
+                    onFinish()
+                }) { Text("Quitter") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuitDialog = false }) { Text("Continuer le quiz") }
+            }
+        )
+    }
     val colors = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     LaunchedEffect(currentIndex) { scroll.scrollTo(0) }
@@ -45,6 +69,11 @@ fun QuizScreen(
         if (currentIndex < questions.size) {
             val question = questions[currentIndex]
             val answered = selectedAnswer != null
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                TextButton(enabled = !saving, onClick = { showQuitDialog = true }) {
+                    Text("Quitter le quiz")
+                }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("練習 · QUIZ", color = colors.primary, style = MaterialTheme.typography.labelSmall, letterSpacing = 2.sp)
@@ -132,7 +161,7 @@ fun QuizScreen(
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text(when { saving -> "Enregistrement…"; currentIndex == questions.lastIndex -> "Voir les résultats"; else -> "Question suivante →" })
+                    Text(when { saving -> "Enregistrement…"; currentIndex == questions.lastIndex -> "Voir les résultats"; else -> "Question suivante" })
                 }
             }
         } else {

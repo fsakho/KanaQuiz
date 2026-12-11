@@ -277,8 +277,6 @@ fun KanaQuizScreen() {
                     Text("かなクイズ", color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge)
                     Text("KanaQuiz", style = MaterialTheme.typography.headlineLarge)
-                    Text("Un caractère à la fois.", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Surface(shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -440,15 +438,6 @@ fun KanaQuizScreen() {
                     }
                 }
 
-                // Crédits
-                Text(
-                    text = stringResource(R.string.credits),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                )
             }
         }
     }
