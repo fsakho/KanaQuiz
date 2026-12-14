@@ -119,8 +119,11 @@ internal object BattleCodec {
             return BattleMessage(envelope.user, payload).also { validate(it, envelope.timestamp) }
         } catch (error: BattleProtocolException) {
             throw error
-        } catch (_: IllegalArgumentException) {
-            throw BattleProtocolException("Message JSON Battle invalide.")
+        } catch (error: IllegalArgumentException) {
+            android.util.Log.e("BattleJSON", "Decoding failed", error)
+            throw BattleProtocolException(
+                "JSON invalide : ${error.message}"
+            )
         }
     }
 
