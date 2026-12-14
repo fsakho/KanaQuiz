@@ -8,6 +8,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType
@@ -29,7 +32,14 @@ internal object SocketIoBattleRoomService : BattleRoomService {
     private val http = OkHttpClient()
 
     override suspend fun authenticate(clientId: String, clientSecret: String): BattleRooms {
-        val token = login(clientId, clientSecret)
+        val token = try {
+            login(clientId, clientSecret).also { battleTrace("AUTH outcome=accepted") }
+        } catch (failure: Exception) {
+            val outcome = if (failure is BattleRoomException && failure.error == BattleRoomError.AUTHENTICATION)
+                "refused" else "failed"
+            battleTrace("AUTH outcome=$outcome")
+            throw failure
+        }
         val rooms = SocketIoBattleRooms(URI.create(SERVER), token)
         try {
             rooms.connect()
@@ -91,12 +101,19 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
             .build()
         val candidate = IO.socket(server, options)
         val result = CompletableDeferred<Unit>()
-        val connected = Emitter.Listener { result.complete(Unit) }
-        val failed = Emitter.Listener { result.completeExceptionally(connectionError()) }
+        val connected = Emitter.Listener {
+            battleTrace("SOCKET connect=accepted")
+            result.complete(Unit)
+        }
+        val failed = Emitter.Listener {
+            battleTrace("SOCKET connect=failed reason=connect_error_event")
+            result.completeExceptionally(connectionError())
+        }
         candidate.once(Socket.EVENT_CONNECT, connected)
         candidate.once(Socket.EVENT_CONNECT_ERROR, failed)
         socket = candidate
         try {
+            battleTrace("SOCKET connect=requested transport=websocket")
             candidate.connect()
             result.await()
             return candidate
@@ -117,11 +134,12 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
         return List(rooms.length()) { BattleRoom(rooms.getString(it), participants = 1) }
     }
 
-    override suspend fun create(): BattleSocket = enter("kanaquiz-${UUID.randomUUID()}")
+    override suspend fun create(): BattleSocket = enter("kanaquiz-${UUID.randomUUID()}", "create")
 
-    override suspend fun join(roomId: String): BattleSocket = enter(roomId)
+    override suspend fun join(roomId: String): BattleSocket = enter(roomId, "join")
 
-    private suspend fun enter(roomId: String): BattleSocket {
+    private suspend fun enter(roomId: String, operation: String): BattleSocket {
+        battleTrace("ROOM operation=$operation outcome=requested event=signin")
         check(match == null)
         val connection = connect()
         val user = "kanaquiz-${UUID.randomUUID()}"
@@ -132,9 +150,15 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
         match = roomSocket
         try {
             val reply = connection.request("signin", JSONObject().put("user", user).put("room", roomId))
-            if (reply.firstOrNull().hasServerError()) throw connectionError()
+            val ackShape = reply.ackShape()
+            if (reply.firstOrNull().hasServerError()) {
+                battleTrace("ROOM operation=$operation server_ack=rejected $ackShape")
+                throw connectionError()
+            }
+            battleTrace("ROOM operation=$operation server_ack=no_error $ackShape")
             return roomSocket
         } catch (failure: Exception) {
+            battleTrace("ROOM operation=$operation outcome=failed")
             roomSocket.close()
             throw failure
         }
@@ -148,7 +172,7 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
     }
 }
 
-private class SocketIoBattleSocket(
+internal class SocketIoBattleSocket(
     private val socket: Socket,
     private val user: String,
     private val onClose: () -> Unit
@@ -158,13 +182,31 @@ private class SocketIoBattleSocket(
     override val incoming = frames.receiveAsFlow()
 
     private val message = Emitter.Listener { args ->
-        val payload = args.firstOrNull() as? JSONObject
-        val frame = payload?.opt("text") as? String
-        if (frame != null && payload.optString("user") != user && frames.trySend(frame).isFailure) {
+        val argument = when (val value = args.firstOrNull()) {
+            is JSONObject -> value.toString()
+            is String -> value
+            else -> null
+        }
+        battleTrace("SOCKET RECEIVE event=message argc=${args.size} argument=" + when (args.firstOrNull()) {
+            is JSONObject -> "object"
+            is String -> "string"
+            null -> "absent"
+            else -> "unsupported_type"
+        })
+        val frame = if (argument == null) {
+            rejectedRelay("absent_or_unsupported_argument")
+        } else {
+            socketIoBattleFrame(argument, user)
+        }
+        if (frame != null && frames.trySend(frame).isFailure) {
+            battleTrace("RECEIVE ${battleFrameLabel(frame)} relay=rejected reason=queue_full_or_closed")
             frames.close(connectionError())
         }
     }
-    private val disconnected = Emitter.Listener { frames.close() }
+    private val disconnected = Emitter.Listener {
+        battleTrace("SOCKET disconnected")
+        frames.close()
+    }
 
     init {
         // Register before signin so the first live frame can arrive before collection starts.
@@ -173,9 +215,16 @@ private class SocketIoBattleSocket(
     }
 
     override fun send(frame: String): Boolean {
-        if (closed.get() || !socket.connected()) return false
+        val label = battleFrameLabel(frame)
+        if (closed.get() || !socket.connected()) {
+            battleTrace("SEND $label relay=rejected reason=socket_closed_or_disconnected")
+            return false
+        }
+        battleTrace("SEND $label event=sendMessage argument=string")
         socket.emit("sendMessage", frame, Ack { args ->
-            if (args.firstOrNull().hasServerError()) frames.close(connectionError())
+            val rejected = args.firstOrNull().hasServerError()
+            battleTrace("SEND $label server_ack=${if (rejected) "rejected" else "no_error"} ${args.ackShape()}")
+            if (rejected) frames.close(connectionError())
         })
         return true
     }
@@ -190,6 +239,49 @@ private class SocketIoBattleSocket(
     }
 }
 
+// Socket.IO's "message" event can carry service notices as well as relayed frames.
+internal fun socketIoBattleFrame(argument: String, localUser: String): String? {
+    val message = parseSocketIoObject(argument, "argument") ?: return null
+    val battle = if ("text" in message && !message.looksLikeBattle()) {
+        if (message["user"] == JsonPrimitive(localUser)) return rejectedRelay("own_socket_echo")
+        when (val text = message["text"]) {
+            is JsonObject -> text.also { battleTrace("RECEIVE relay=text_object") }
+            is JsonPrimitive -> if (text.isString) {
+                battleTrace("RECEIVE relay=text_string")
+                parseSocketIoObject(text.content, "text")
+            } else {
+                rejectedRelay("text_wrong_type")
+            }
+            else -> rejectedRelay("text_wrong_type")
+        }
+    } else {
+        message
+    } ?: return null
+
+    val label = battleFrameLabel(battle)
+    if (!battle.looksLikeBattle()) return rejectedRelay("battle_envelope_absent", label)
+    battleTrace("RECEIVE $label relay=forwarded")
+    return battle.toString()
+}
+
+// Let the codec diagnose missing fields on recognizable Battle messages.
+private fun JsonObject.looksLikeBattle(): Boolean =
+    ("version" in this && ("kind" in this || "payload" in this)) ||
+        ("payload" in this && "timestamp" in this) ||
+        (isKnownBattleKind(battleKind(this)) && ("user" in this || "payload" in this || "timestamp" in this))
+
+private fun rejectedRelay(reason: String, label: String = "kind=unavailable"): Nothing? {
+    battleTrace("RECEIVE $label relay=rejected reason=$reason")
+    return null
+}
+
+private fun parseSocketIoObject(value: String, source: String): JsonObject? =
+    try {
+        Json.parseToJsonElement(value) as? JsonObject ?: rejectedRelay("${source}_not_json_object")
+    } catch (_: IllegalArgumentException) {
+        rejectedRelay("${source}_invalid_json")
+    }
+
 private suspend fun Socket.request(event: String, vararg arguments: Any): Array<out Any?> {
     if (!connected()) throw connectionError()
     val result = CompletableDeferred<Array<out Any?>>()
@@ -202,6 +294,21 @@ private suspend fun Socket.request(event: String, vararg arguments: Any): Array<
     } finally {
         off(Socket.EVENT_DISCONNECT, disconnected)
     }
+}
+
+private fun Array<out Any?>.ackShape(): String {
+    val first = firstOrNull()
+    val type = when {
+        isEmpty() -> "absent"
+        first == null || first === JSONObject.NULL -> "null"
+        first is Boolean -> "boolean"
+        first is Number -> "number"
+        first is String -> "string"
+        first is JSONObject -> "object"
+        first is JSONArray -> "array"
+        else -> "other"
+    }
+    return "argc=$size first_type=$type"
 }
 
 private fun Any?.hasServerError(): Boolean =

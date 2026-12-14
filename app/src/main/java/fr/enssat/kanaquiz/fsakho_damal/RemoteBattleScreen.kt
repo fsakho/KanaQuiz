@@ -54,6 +54,7 @@ internal fun RemoteBattleScreen(
             try {
                 withTimeout(BattleProtocolRules.negotiationTimeoutMs) { action() }
             } catch (_: TimeoutCancellationException) {
+                battleTrace("LOBBY outcome=failed reason=request_timeout")
                 error = "Le serveur Battle ne répond pas."
             } catch (failure: BattleRoomException) {
                 error = failure.error.description
@@ -170,7 +171,7 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
         } catch (_: Exception) {
             false
         }
-        if (!sent) battle.stop("Connexion perdue pendant la Battle.")
+        if (!sent) battle.stop("Connexion perdue pendant la Battle.", sendFailed = true)
         state = battle.state
     }
 
@@ -185,13 +186,16 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
     }
 
     LaunchedEffect(session) {
+        battleTrace("MATCH role=${battle.role} phase=${state.phase} collector=started")
         try {
             dispatch(battle.begin())
             socket.incoming.collect { dispatch(battle.receive(it)) }
+            battleTrace("MATCH role=${battle.role} collector=closed")
             battle.stop("Connexion fermée par le serveur Battle.")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            battleTrace("MATCH role=${battle.role} phase=${battle.state.phase} outcome=failed reason=collector_exception")
             battle.stop("Connexion perdue pendant la Battle.")
         }
         state = battle.state
@@ -206,15 +210,18 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
                     dispatch(battle.advance())
                 } else {
                     delay(BattleProtocolRules.negotiationTimeoutMs)
+                    battleTrace("MATCH role=${battle.role} phase=${state.phase} reason=next_frame_timeout")
                     dispatch(battle.abandon("Le serveur ou l’autre joueur ne répond plus."))
                 }
             }
             RemoteBattlePhase.QUESTION -> {
                 delay(BattleProtocolRules.answerTimeoutMs)
+                battleTrace("MATCH role=${battle.role} phase=${state.phase} question=${state.number} reason=answer_timeout")
                 dispatch(battle.abandon("Battle interrompue. Le délai de réponse est écoulé."))
             }
             else -> {
                 delay(BattleProtocolRules.negotiationTimeoutMs)
+                battleTrace("MATCH role=${battle.role} phase=${state.phase} reason=negotiation_timeout")
                 dispatch(battle.abandon("Le serveur ou l’autre joueur ne répond plus."))
             }
         }
