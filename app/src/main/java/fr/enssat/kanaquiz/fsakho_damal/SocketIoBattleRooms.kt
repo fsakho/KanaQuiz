@@ -143,7 +143,7 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
         check(match == null)
         val connection = connect()
         val user = "kanaquiz-${UUID.randomUUID()}"
-        val roomSocket = SocketIoBattleSocket(connection, user) {
+        val roomSocket = SocketIoBattleSocket(connection, user, roomId) {
             match = null
             socket = null
         }
@@ -175,6 +175,7 @@ private class SocketIoBattleRooms(private val server: URI, private val token: St
 internal class SocketIoBattleSocket(
     private val socket: Socket,
     private val user: String,
+    override val roomId: String = "",
     private val onClose: () -> Unit
 ) : BattleSocket {
     private val frames = Channel<String>(capacity = 64)

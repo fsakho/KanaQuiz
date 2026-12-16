@@ -70,7 +70,9 @@ internal fun RemoteBattleScreen(
 
     val session = connected
     if (session != null) {
-        RemoteMatchScreen(session, onExit = {
+        RemoteMatchScreen(session, onRefresh = {
+            rooms?.let { availableBattleRooms(it.list()) } ?: emptyList()
+        }, onExit = {
             connected = null
             available = emptyList()
         })
@@ -161,7 +163,11 @@ internal fun RemoteBattleScreen(
 }
 
 @Composable
-private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
+private fun RemoteMatchScreen(
+    session: ConnectedBattle,
+    onRefresh: suspend () -> List<BattleRoom>,
+    onExit: () -> Unit
+) {
     val (socket, battle) = session
     var state by remember(session) { mutableStateOf(battle.state) }
 
@@ -202,6 +208,11 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
     }
 
     LaunchedEffect(state.phase, state.number) {
+        if (battle.role == BattlePlayer.HOST &&
+            state.phase == RemoteBattlePhase.WAITING) {
+            return@LaunchedEffect
+        }
+
         when (state.phase) {
             RemoteBattlePhase.FINISHED, RemoteBattlePhase.STOPPED -> Unit
             RemoteBattlePhase.CORRECTION -> {
@@ -225,6 +236,139 @@ private fun RemoteMatchScreen(session: ConnectedBattle, onExit: () -> Unit) {
                 dispatch(battle.abandon("Le serveur ou l’autre joueur ne répond plus."))
             }
         }
+    }
+
+    if (battle.role == BattlePlayer.HOST &&
+        state.phase == RemoteBattlePhase.WAITING) {
+
+        val scope = rememberCoroutineScope()
+        var otherRooms by remember(session) {
+            mutableStateOf<List<BattleRoom>>(emptyList())
+        }
+        var refreshing by remember { mutableStateOf(false) }
+        var refreshError by remember { mutableStateOf(false) }
+
+        RemoteBattleLayout(::quit) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    "●  Connecté au serveur",
+                    modifier = Modifier.padding(12.dp),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+
+            RemotePanel {
+                Text(
+                    "Créer un duel",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    "Vous avez déjà une salle ouverte.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("+ Créer une room")
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Salles disponibles",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    enabled = !refreshing,
+                    onClick = {
+                        refreshing = true
+                        refreshError = false
+                        scope.launch {
+                            try {
+                                otherRooms = withTimeout(10000L) {
+                                    onRefresh()
+                                }.filter { it.id != socket.roomId }
+                            } catch (_: TimeoutCancellationException) {
+                                refreshError = true
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                refreshError = true
+                            } finally {
+                                refreshing = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Actualiser ↻")
+                }
+            }
+
+            RemotePanel {
+                Text(
+                    "Votre salle",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Text(
+                    socket.roomId,
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Text("1/2 joueurs")
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text("En attente d'un adversaire…")
+                }
+
+                OutlinedButton(
+                    onClick = { quit() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Fermer la salle")
+                }
+            }
+
+            if (refreshError) {
+                Text("Impossible d'actualiser les autres salles.")
+            }
+
+            otherRooms.forEach { room ->
+                RemotePanel {
+                    Text(
+                        "Salle ${room.id}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text("Fermez votre salle pour rejoindre ce duel.")
+                    OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Rejoindre")
+                    }
+                }
+            }
+        }
+        return
     }
 
     RemoteBattleLayout(::quit, backLabel = "Quitter") {

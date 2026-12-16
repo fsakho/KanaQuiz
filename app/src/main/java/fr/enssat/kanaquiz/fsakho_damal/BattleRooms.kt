@@ -6,6 +6,9 @@ import java.io.Closeable
 // The provider owns the server-specific handshake, routes and room commands.
 // A room socket is an ordered stream of application text frames only.
 internal interface BattleSocket : Closeable {
+    val roomId: String
+        get() = ""
+
     val incoming: Flow<String>
     fun send(frame: String): Boolean
 }
